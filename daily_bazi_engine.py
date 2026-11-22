@@ -1159,6 +1159,10 @@ def wait_until_beijing_time(target_hm: str):
     now_bj = datetime.now(tz_bj)
     target_dt = now_bj.replace(hour=target_h, minute=target_m, second=0, microsecond=0)
     diff_sec = (target_dt - now_bj).total_seconds()
+    # 防跨零点误触发：若在午夜前预热（如 23:50 等次日 00:05），自动顺延至次日
+    if diff_sec < -3600:
+        target_dt = target_dt + timedelta(days=1)
+        diff_sec = (target_dt - now_bj).total_seconds()
     if 0 < diff_sec <= 18000:  # 最多等待 5 小时 (18000 秒)
         print(f"⏳ [云端准点锁] 当前北京时间 {now_bj.strftime('%H:%M:%S')}，容器已预热就绪，等待 {int(diff_sec)} 秒至 {target_hm}:00 准点投递...", flush=True)
         while True:
