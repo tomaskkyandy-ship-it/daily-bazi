@@ -254,8 +254,8 @@ class DailyBaziEngine:
         return dt.strftime("%H:%M")
 
     def get_lunar_day_data(self, target_date: date) -> Dict:
-        """获取目标日期的精确干支时令信息"""
-        solar = Solar.fromYmd(target_date.year, target_date.month, target_date.day)
+        """获取目标日期的精确干支时令信息（以正午 12:00 为基准避免凌晨交节导致旧月令残留）"""
+        solar = Solar.fromYmdHms(target_date.year, target_date.month, target_date.day, 12, 0, 0)
         lunar = solar.getLunar()
         return {
             "year": target_date.year,
@@ -299,7 +299,7 @@ class DailyBaziEngine:
         ]
 
         hour_list = []
-        for i, (zhi_name, start_bj, end_bj, is_daytime, extra_note) in enumerate(standard_hour_slots):
+        for i, (zhi_name, start_solar, end_solar, is_daytime, extra_note) in enumerate(standard_hour_slots):
             cur_gan = TIAN_GAN[(start_gan_idx + i) % 10]
             cur_zhi = DI_ZHI[i]
             cur_gz = cur_gan + cur_zhi
@@ -389,10 +389,11 @@ class DailyBaziEngine:
                     score -= 2
                     bad_tags.append(f"冲月令{month_zhi}")
 
-            start_gy = self.format_solar_time(start_bj, offset_minutes)
-            end_gy = self.format_solar_time(end_bj, offset_minutes)
+            # 真太阳时 = 北京时间 + offset_minutes => 北京时间 = 真太阳时 - offset_minutes
+            start_bj = self.format_solar_time(start_solar, -offset_minutes)
+            end_bj = self.format_solar_time(end_solar, -offset_minutes)
 
-            time_desc = f"北京时间 {start_bj}-{end_bj} / 贵阳真太阳时 {start_gy}-{end_gy}"
+            time_desc = f"北京时间 {start_bj}-{end_bj} / 贵阳真太阳时 {start_solar}-{end_solar}"
             if extra_note:
                 time_desc += f" ({extra_note})"
 
