@@ -889,11 +889,24 @@ class DailyBaziEngine:
             f"五黄避煞【{monthly_stars['wu_huang_dir']}】"
         )
 
-        # 1. 生成 Obsidian 归档用标准 Markdown (v4.0)
-        md_content = f"""# 📅 每日命理指引 · {lunar_data['solar_date']} (v4.0)
+        # v4.2 新增：顶部 4 行【⚡ 3 秒行动雷达】极简决策摘要
+        top_caution = eval_data["cautions"][0] if eval_data["cautions"] else "守住边界，不逞一时之气即可安然无虞。"
+        top_hours_compact = best_hour["zhi_name"] + (f" / {second_best_hour['zhi_name']}" if second_best_hour else "")
+        action_radar_text = (
+            f"⚡【3秒行动雷达】\n"
+            f"① 定调：{badge} · {eval_data['ten_god']}值日（{eval_data['score_num']}分）\n"
+            f"② 吉时：{top_hours_compact}（避开 {worst_hour['zhi_name']}）\n"
+            f"③ 吉方：财神{god_dirs['wealth_raw']} ｜ 喜神{god_dirs['joy_raw']} ｜ 贵人{god_dirs['noble_raw']}\n"
+            f"④ 避坑：{top_caution}"
+        )
+
+        # 1. 生成 Obsidian 归档用标准 Markdown (v4.2)
+        md_content = f"""# 📅 每日命理指引 · {lunar_data['solar_date']} (v4.2)
 **干支历元**：{lunar_data['year_gz']}年 · {lunar_data['month_gz']}月 · {lunar_data['day_gz']}日（农历{lunar_data['lunar_text']} · {eval_data['decade_desc']}）
 **气场评级**：{badge} {stars_str} (综合能量分: {eval_data['score_num']})
 **值日十神**：{eval_data['ten_god']}值日 · 天干五行属{eval_data['day_element']} (月令衰旺加权: {eval_data['gan_power']:.2f})
+
+> **⚡ 3秒行动雷达**：吉时 `{top_hours_compact}`（避 `{worst_hour['zhi_name']}`）｜神位 `财{god_dirs['wealth_raw']}/喜{god_dirs['joy_raw']}/贵{god_dirs['noble_raw']}`｜唯一底线：{top_caution}
 
 ---
 
@@ -933,9 +946,11 @@ class DailyBaziEngine:
 > {quote}
 """
 
-        # 2. 生成专为 iOS Bark 原生通知优化的高颜值纯文本卡片 (v4.0)
+        # 2. 生成专为 iOS Bark 原生通知优化的高颜值纯文本卡片 (v4.2：顶部3秒行动雷达 + 下方深度明细)
         night_bark_line = f"\n🌙 晚间复盘：{hai_hour['zhi_name']}（{hai_hour['gan_zhi']}{hai_tags_str} · {hai_hour['time_desc']}）" if night_bonus_str else ""
-        bark_clean_body = f"""{badge} {stars_str} (能量分: {eval_data['score_num']})
+        bark_clean_body = f"""{action_radar_text}
+━━━━━━━━━━━━━━━━━━
+{badge} {stars_str} (能量分: {eval_data['score_num']})
 📅 {lunar_data['solar_date']} ({lunar_data['year_gz']}年 {lunar_data['month_gz']}月 {lunar_data['day_gz']}日 · 农历{lunar_data['lunar_text']})
 🧭 值日：{eval_data['ten_god']}透出（属{eval_data['day_element']} · 月令加权 {eval_data['gan_power']:.2f}）
 ━━━━━━━━━━━━━━━━━━
@@ -982,6 +997,7 @@ class DailyBaziEngine:
             "fs_energy": fs_energy,
             "quote": quote,
             "badge": badge,
+            "action_radar": action_radar_text,
             "title": f"📅 今日运势 · {lunar_data['day_gz']}日 {badge[:9]}",
             "body_md": md_content.strip(),
             "body_bark": bark_clean_body.strip(),
