@@ -1176,7 +1176,8 @@ def wait_until_beijing_time(target_hm: str):
 
 def main():
     parser = argparse.ArgumentParser(description="每日八字动态推演与Bark智能推送引擎 v3.1")
-    parser.add_argument("--push", action="store_true", help="生产定时模式：推演今日运势并推送Bark")
+    parser.add_argument("--push", action="store_true", help="生产定时模式：推演运势并推送Bark")
+    parser.add_argument("--tomorrow", action="store_true", help="提前一天模式：推演明日（今日+1天）运势")
     parser.add_argument("--wait-until", type=str, default="", help="云端准点锁：等待至指定北京时间 (HH:MM) 再发射推送")
     parser.add_argument("--test", action="store_true", help="测试模式：执行多流日全息压力测试")
     parser.add_argument("--date", type=str, help="指定日期推演 (格式: YYYY-MM-DD)")
@@ -1226,23 +1227,25 @@ def main():
     if args.wait_until:
         wait_until_beijing_time(args.wait_until)
 
-    today = get_beijing_today()
-    report = engine.generate_daily_report(today)
+    target_day = get_beijing_today() + (timedelta(days=1) if args.tomorrow else timedelta(days=0))
+    day_label = "明日" if args.tomorrow else "今日"
+    report = engine.generate_daily_report(target_day)
+    push_title = f"【明日预告】{report['title']}" if args.tomorrow else report["title"]
     print("=" * 80)
-    print(f"【生产定时任务触发】正在处理今日北京时间 ({today}) 运势推演")
+    print(f"【生产定时任务触发】正在处理{day_label}北京时间 ({target_day}) 运势推演")
     print("=" * 80)
     print(report["body_bark"])
     print("-" * 80)
 
     archived = engine.archive_to_obsidian(report)
     if archived:
-        print(f"📓 今日运势 Markdown 已自动幂等归档至 Obsidian: {archived}")
+        print(f"📓 {day_label}运势 Markdown 已自动幂等归档至 Obsidian: {archived}")
 
-    pushed = pusher.push(report["title"], report["body_bark"], alert_level=report["level"])
+    pushed = pusher.push(push_title, report["body_bark"], alert_level=report["level"])
     if pushed:
-        print("🎉 今日命理指南已成功投递至您的 Bark 设备！")
+        print(f"🎉 {day_label}命理指南已成功投递至您的 Bark 设备！")
     else:
-        print("ℹ️ 今日推演已完成打印。若需推送至手机，请先配置 Bark Key。")
+        print(f"ℹ️ {day_label}推演已完成打印。若需推送至手机，请先配置 Bark Key。")
 
 
 if __name__ == "__main__":
