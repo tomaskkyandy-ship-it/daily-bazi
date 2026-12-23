@@ -91,12 +91,13 @@ def compute_sky_snapshot(dt_utc: datetime) -> dict:
     bodies = {}
     retrogrades = []
     for p in TRACKED_TRANSIT_BODIES:
-        lon_now = pos_now[p]
-        lon_next = pos_next[p]
+        lon_now = float(pos_now[p]["lon"]) if isinstance(pos_now[p], dict) else float(pos_now[p])
+        lon_next = float(pos_next[p]["lon"]) if isinstance(pos_next[p], dict) else float(pos_next[p])
         diff = (lon_next - lon_now + 540.0) % 360.0 - 180.0
         speed_per_day = round(diff * 4.0, 4)
         is_retro = (p not in ("Sun", "Moon")) and (speed_per_day < 0.0)
         fmt = format_sign_deg(lon_now)
+        fmt["element"] = SIGNS[fmt["sign_idx"]]["element"]
         fmt["speed"] = speed_per_day
         fmt["retrograde"] = is_retro
         fmt["planet"] = p

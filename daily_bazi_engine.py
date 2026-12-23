@@ -952,9 +952,10 @@ class DailyBaziEngine:
         try:
             from astro_engine.chart import AstroChart
             from astro_engine.horoscope import evaluate_astro_day
+            _bdt = datetime.strptime(self.profile.birth_solar, "%Y-%m-%d %H:%M")
             _ac = AstroChart(
-                self.profile.year, self.profile.month, self.profile.day,
-                self.profile.hour, self.profile.minute, city=self.profile.city
+                _bdt.year, _bdt.month, _bdt.day, _bdt.hour, _bdt.minute,
+                city=self.profile.birth_location, lat=self.profile.latitude, lon=self.profile.longitude
             )
             _ad = evaluate_astro_day(_ac.raw, target_date, house_system="whole")
             _moon = _ad["moon"]
