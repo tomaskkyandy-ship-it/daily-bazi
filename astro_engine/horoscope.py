@@ -184,7 +184,8 @@ def _resolve_house(lon: float, natal: dict | None, house_system: str, zodiac_sig
         base_idx = int(zodiac_sign_idx or 0) % 12
         return _house_of_lon_whole(lon, base_idx)
     if house_system == "placidus":
-        return _house_of_lon_placidus(lon, natal["houses"]["placidus_cusps"])
+        cusps = [c["lon"] if isinstance(c, dict) else float(c) for c in natal["cusps_placidus"]]
+        return _house_of_lon_placidus(lon, cusps)
     return _house_of_lon_whole(lon, natal["asc"]["sign_idx"])
 
 
