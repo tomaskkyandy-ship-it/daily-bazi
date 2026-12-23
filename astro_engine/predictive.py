@@ -263,10 +263,11 @@ def evaluate_astro_year(natal: dict, birth_dt: datetime, target_year: int) -> di
     else:
         rating = "大凶"
 
-    # 4. v5.1 财婚分离：独立提取婚恋/关系专项警报（绝不被当年财运/事业大吉总分淹没）
+    # 4. v5.1 财婚分离：独立提取婚恋/关系专项警报（去重精简，避免重复括号模板）
     love_alerts = []
     if p_house == 7:
-        love_alerts.append("小限入第7宫夫妻宫：当年婚姻、伴侣或深度合伙易迎关键转折")
+        love_alerts.append("夫妻宫主运年：伴侣关系与深度合作易迎关键转折")
+    seen_alert_keys = set()
     for h in transits:
         if (
             h["natal"] in ("Venus", "Moon", "ASC")
@@ -274,9 +275,11 @@ def evaluate_astro_year(natal: dict, birth_dt: datetime, target_year: int) -> di
             and h["nature"] in ("hard", "major")
             and h["orb"] <= 1.2
         ):
-            love_alerts.append(
-                f"婚恋高压扳机：{h['label']}（即便当年事业/财运总分大吉，情感关系亦易迎冷断、分手或重大考验）"
-            )
+            key = (h["peak_month"], h["transit"], h["natal"])
+            if key in seen_alert_keys:
+                continue
+            seen_alert_keys.add(key)
+            love_alerts.append(f"婚恋高压扳机（{h['peak_month']}月前后）：{h['label']}")
 
     return {
         "year": target_year,

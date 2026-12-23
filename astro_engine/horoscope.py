@@ -56,6 +56,51 @@ SIGN_YEARLY_THEMES = {
     11: "双鱼座年度主线：直觉灵感、疗愈沉淀与边界守护，忌盲目心软。",
 }
 
+SIGN_BODY_FOCUS = {
+    "白羊座": "头部、眼部与睡眠质量，忌熬夜上火",
+    "金牛座": "咽喉、颈肩与甲状腺，少吃辛辣冰饮",
+    "双子座": "呼吸道、支气管与神经放松",
+    "巨蟹座": "肠胃消化与情绪波动，宜温热饮食",
+    "狮子座": "心脏血压与胸背肌肉，忌过度亢奋",
+    "处女座": "肠道吸收与作息规律，少思虑过劳",
+    "天秤座": "腰椎、肾脏与水盐代谢，多喝温水",
+    "天蝎座": "泌尿生殖与深层精力恢复，忌憋闷",
+    "射手座": "肝胆代谢与大腿筋骨，适合户外拉伸",
+    "摩羯座": "膝盖关节、牙齿与颈椎保暖",
+    "水瓶座": "小腿循环、神经系统与用眼疲劳",
+    "双鱼座": "足部保暖、淋巴排毒与深睡节律",
+}
+
+
+def _translate_transit_plain(t: dict) -> dict:
+    """将占星行运相位翻译成大白话与领域归类 (wealth / love / health)"""
+    tp = t.get("transit", "")
+    np = t.get("natal", "")
+    nat = t.get("nature", "major")
+    is_hard = nat in ("hard", "major")
+
+    if tp == "Neptune" and np in ("Venus", "Moon", "ASC") and is_hard:
+        return {"topic": "爱情/消费", "level": "warn", "text": "容易戴着滤镜看人或心软，防被画大饼、暧昧消耗及模糊转账"}
+    if tp == "Saturn" and np in ("Venus", "Moon") and is_hard:
+        return {"topic": "爱情/情绪", "level": "warn", "text": "情感容易觉得冷淡或有压力，沟通别硬碰硬，更别急着做分手/定情决定"}
+    if tp == "Saturn" and np in ("Sun", "ASC", "MC") and is_hard:
+        return {"topic": "健康/抗压", "level": "warn", "text": "外在压力与体力消耗增大，注意睡眠、血压与腰颈保养，少硬扛"}
+    if tp in ("Uranus", "Pluto") and np in ("Sun", "Moon", "Venus", "ASC", "MC") and is_hard:
+        return {"topic": "变动/人际", "level": "warn", "text": "节奏易遇突发调整或关系洗牌，遇事留足现金与退路，忌情绪化拍板"}
+    if tp == "Jupiter" and nat in ("soft", "major"):
+        return {"topic": "财运/贵人", "level": "good", "text": "贵人运与赚钱机会放大，适合谈合作、拓渠道或推进正财项目"}
+    if tp == "Venus" and nat in ("soft", "major"):
+        return {"topic": "爱情/偏财", "level": "good", "text": "人缘桃花与偏财运升温，适合约会、社交破冰或谈轻松合作"}
+    if tp == "Sun" and nat in ("soft", "major"):
+        return {"topic": "事业/表现", "level": "good", "text": "个人状态与曝光度走高，适合汇报、拍板推进核心事务"}
+    if tp == "Mars" and is_hard:
+        return {"topic": "健康/脾气", "level": "warn", "text": "火气偏旺容易急躁，注意出行交通安全、防磕碰上火与口角"}
+    if tp == "Mercury" and is_hard:
+        return {"topic": "财运/合同", "level": "warn", "text": "沟通与文书易出疏漏，转账、签合同、发重要消息务必核对两遍"}
+    if nat == "soft":
+        return {"topic": "顺流加分", "level": "good", "text": "整体配合度高，推进计划阻力小，适合按部就班落地"}
+    return {"topic": "日常提醒", "level": "info", "text": "保持节奏稳扎稳打，避免情绪上头做决定"}
+
 TRACKED_TRANSIT_BODIES = ["Sun", "Moon", "Mercury", "Venus", "Mars", "Jupiter", "Saturn"]
 FAST_TRANSIT_BODIES = ["Sun", "Moon", "Mercury", "Venus", "Mars"]
 KEY_NATAL_POINTS = ["Sun", "Moon", "Venus", "Mars", "Jupiter", "Saturn", "ASC", "MC"]
@@ -370,6 +415,48 @@ def evaluate_astro_day(
     if transits:
         summary += f" 核心行运：{transits[0]['label']}。"
 
+    plain_transits = [_translate_transit_plain(t) for t in transits[:3]]
+    wealth_s = int(round((dims["wealth"] * 0.6 + dims["career"] * 0.4)))
+    love_s = dims["love"]
+    health_s = int(round((dims["mood"] * 0.6 + (68 if not voc["is_voc"] else 58) * 0.4)))
+    body_focus = SIGN_BODY_FOCUS.get(moon_info["sign_cn"], "作息与情绪放松")
+
+    day_timeline = []
+    if voc["is_voc"]:
+        day_timeline.append({"when": f"未来 {voc['hours_to_exit']} 小时内", "level": "warn", "topic": "避坑时段", "text": "月亮空亡期：忌签约、大额消费或草率承诺"})
+    else:
+        day_timeline.append({"when": "全天主时段", "level": "good", "topic": "推进窗口", "text": f"能量聚焦「{moon_h_topic}」，常规决策可正常推进"})
+    for pt in plain_transits[:2]:
+        day_timeline.append({"when": "今日行运", "level": pt["level"], "topic": pt["topic"], "text": pt["text"]})
+
+    sections = {
+        "wealth": {
+            "score": wealth_s,
+            "summary": f"今日财运与工作表现{('较顺' if wealth_s >= 68 else ('需稳守' if wealth_s < 55 else '平稳'))}，重点适合围绕「{moon_h_topic}」推进。",
+            "caution": "水逆期间务必核对合同与转账数字" if bodies["Mercury"]["retrograde"] else "忌因一时情绪冲动消费或跟风短线投资",
+        },
+        "love": {
+            "score": love_s,
+            "summary": f"今日情感人际{('氛围融洽，适合沟通约会' if love_s >= 68 else ('易有小别扭，宜多倾听少争辩' if love_s < 55 else '平淡稳妥，重在日常陪伴'))}。",
+            "caution": "金星逆行期忌翻旧账或复合冲动" if bodies["Venus"]["retrograde"] else "保持边界感，不轻易替人情绪兜底",
+        },
+        "health": {
+            "score": health_s,
+            "summary": f"今日精力{('充沛' if health_s >= 68 else '偏易疲惫，注意早点收工休息')}，月相为{phase['phase_cn']}。",
+            "body_focus": body_focus,
+            "caution": "避免熬夜刷手机，睡前温水泡脚或拉伸 10 分钟",
+        },
+        "timeline": day_timeline,
+        "do_list": [
+            f"优先处理「{moon_h_topic}」相关事务",
+            f"穿戴开运色（{lucky_meta['colors']}）提升气场",
+        ],
+        "dont_list": [
+            avoid_note,
+            "忌在饥饿或疲惫时做重要人际/财务决定",
+        ],
+    }
+
     return {
         "mode": "personal" if natal is not None else "zodiac",
         "date": target_date.strftime("%Y-%m-%d"),
@@ -400,6 +487,7 @@ def evaluate_astro_day(
         "transits": transits,
         "radar_3s": radar_3s,
         "summary": summary,
+        "sections": sections,
         "ref_sign_cn": SIGNS[ref_sign_idx]["cn"],
     }
 
@@ -434,6 +522,45 @@ def evaluate_astro_week(
     caution_day = min(days, key=lambda x: x["score"])
     retro_union = sorted({r for d in days for r in d["retrogrades"]})
 
+    w_wealth = int(round(sum((x["dimensions"]["wealth"] * 0.6 + x["dimensions"]["career"] * 0.4) for x in days) / 7.0))
+    w_love = int(round(sum(x["dimensions"]["love"] for x in days) / 7.0))
+    w_health = int(round(sum(x["dimensions"]["mood"] for x in days) / 7.0))
+
+    w_timeline = [
+        {"when": f"{best_day['date'][5:]} ({best_day['weekday']})", "level": "good", "topic": "本周最强发力日", "text": f"综合 {best_day['score']} 分，适合谈合作、约会或推进重要事务"},
+        {"when": f"{caution_day['date'][5:]} ({caution_day['weekday']})", "level": "warn", "topic": "本周重点避坑日", "text": f"综合仅 {caution_day['score']} 分，少做大决定、防口角与情绪耗损"},
+    ]
+    for sc in sign_changes[:2]:
+        w_timeline.append({"when": sc[:5], "level": "info", "topic": "天象换座", "text": sc[6:]})
+
+    week_sections = {
+        "wealth": {
+            "score": w_wealth,
+            "summary": f"本周财官节奏{('顺畅，可抓住高峰日冲刺' if w_wealth >= 66 else '以稳守现金流、打磨细节为主')}。",
+            "caution": f"重点把重要谈判/签约排在 {best_day['weekday']}，避开 {caution_day['weekday']}",
+        },
+        "love": {
+            "score": w_love,
+            "summary": f"本周人际与情感{('互动融洽，适合安排线下见面' if w_love >= 66 else '重在平和沟通，别因小事闷气冷战')}。",
+            "caution": "遇意见分歧先冷处理半天，避免在情绪低谷日争论对错",
+        },
+        "health": {
+            "score": w_health,
+            "summary": f"本周身心精力{('整体在线，保持规律运动更佳' if w_health >= 65 else '中后段易感疲乏，注意劳逸结合')}。",
+            "body_focus": "睡眠节律、肩颈放松与适度有氧出汗",
+            "caution": f"{caution_day['weekday']}前后尽量早睡，减少夜间社交内耗",
+        },
+        "timeline": w_timeline,
+        "do_list": [
+            f"把本周最重要的一件事放到 {best_day['date'][5:]}（{best_day['weekday']}）推进",
+            "每周安排 2～3 次运动出汗，稳住情绪与气场",
+        ],
+        "dont_list": [
+            f"不在 {caution_day['date'][5:]}（{caution_day['weekday']}）拍板大额消费或争吵",
+            "不轻信本周突然冒出来的暴富/画大饼邀约",
+        ],
+    }
+
     return {
         "week_start": monday.strftime("%Y-%m-%d"),
         "week_end": (monday + timedelta(days=6)).strftime("%Y-%m-%d"),
@@ -461,6 +588,7 @@ def evaluate_astro_week(
             f"最佳发力日为 {best_day['date']}（{best_day['weekday']}，{best_day['score']}分）；"
             f"最需谨慎日为 {caution_day['date']}（{caution_day['weekday']}，{caution_day['score']}分）。"
         ),
+        "sections": week_sections,
     }
 
 
@@ -531,6 +659,45 @@ def evaluate_astro_month(
     top_days = sorted(days, key=lambda x: x["score"], reverse=True)[:3]
     low_days = sorted(days, key=lambda x: x["score"])[:3]
 
+    m_wealth = int(round(dim_avg["wealth"] * 0.6 + dim_avg["career"] * 0.4))
+    m_timeline = []
+    if new_moon_cand:
+        m_timeline.append({"when": new_moon_cand["date"][5:], "level": "good", "topic": "本月新月启动", "text": new_moon_cand["theme"]})
+    if full_moon_cand:
+        m_timeline.append({"when": full_moon_cand["date"][5:], "level": "info", "topic": "本月满月节点", "text": full_moon_cand["theme"]})
+    if top_days:
+        m_timeline.append({"when": "、".join(x["date"][5:] for x in top_days[:2]), "level": "good", "topic": "全月高光吉日", "text": "精力与贵人运最佳，适合签约、拓展或表白约会"})
+    if low_days:
+        m_timeline.append({"when": "、".join(x["date"][5:] for x in low_days[:2]), "level": "warn", "topic": "全月避坑低谷", "text": "易感疲惫或沟通生硬，宜守成休息、防破财"})
+
+    month_sections = {
+        "wealth": {
+            "score": m_wealth,
+            "summary": f"{month}月财官均分 {m_wealth}，适合借新月节点布局，把关键商务动作集中在「{top_days[0]['date'][5:]}」前后。",
+            "caution": f"「{low_days[0]['date'][5:]}」前后严防冲动下单、借贷与仓促改方案",
+        },
+        "love": {
+            "score": dim_avg["love"],
+            "summary": f"{month}月情感人际均分 {dim_avg['love']}，满月前后情绪与关系张力最明显，适合坦诚沟通、清理心结。",
+            "caution": "满月当天少翻旧账，单身者注意分辨虚情假意与实质付出",
+        },
+        "health": {
+            "score": dim_avg["mood"],
+            "summary": f"{month}月身心活力均分 {dim_avg['mood']}，整体节奏顺畅时别透支加班，低谷日注意补觉。",
+            "body_focus": "脾胃消化、深度睡眠与情绪解压",
+            "caution": f"重点保护 {low_days[0]['date'][5:]} 前后的作息，少熬夜",
+        },
+        "timeline": m_timeline,
+        "do_list": [
+            f"趁新月（{new_moon_cand['date'][5:] if new_moon_cand else '月初'}）立一个本月核心小目标",
+            f"把重要见面/签约排在 {top_days[0]['date'][5:]}、{top_days[1]['date'][5:]} 等高光日",
+        ],
+        "dont_list": [
+            f"避开 {low_days[0]['date'][5:]}、{low_days[1]['date'][5:]} 做重大财务或感情决定",
+            "不在满月情绪上头时发狠话或冲动消费",
+        ],
+    }
+
     return {
         "year": year,
         "month": month,
@@ -552,6 +719,7 @@ def evaluate_astro_month(
             }
             for x in days
         ],
+        "sections": month_sections,
     }
 
 
@@ -601,10 +769,103 @@ def evaluate_astro_year_horoscope(
         d_res = evaluate_astro_day(natal, d, house_system=house_system, zodiac_sign_idx=zodiac_sign_idx)
         monthly_curve.append({"month": m, "score": d_res["score"], "rating": d_res["rating"]})
 
+    # 生成年度人话版五大板块 (去重、按月份归类，消灭黑话)
+    best_months = sorted(monthly_curve, key=lambda x: x["score"], reverse=True)[:2]
+    low_months = sorted(monthly_curve, key=lambda x: x["score"])[:2]
+    y_score_100 = int(round(base_year["score"] * 10))
+    transits_list = base_year.get("transits") or []
+
+    year_timeline = []
+    seen_tl = set()
+    for t in transits_list:
+        pm = t.get("peak_month")
+        pt = _translate_transit_plain(t)
+        key = (pm, pt["topic"])
+        if key in seen_tl:
+            continue
+        seen_tl.add(key)
+        year_timeline.append({
+            "when": f"{pm}月前后" if pm else "全年",
+            "level": pt["level"],
+            "topic": pt["topic"],
+            "text": pt["text"],
+        })
+
+    # 补上高光月与防守月
+    if best_months:
+        year_timeline.append({
+            "when": "、".join(f"{x['month']}月" for x in best_months),
+            "level": "good",
+            "topic": "全年黄金发力月",
+            "text": "全年短周期天象最顺畅的月份，适合谈合作、拓财路与重要社交",
+        })
+    if low_months:
+        year_timeline.append({
+            "when": "、".join(f"{x['month']}月" for x in low_months),
+            "level": "warn",
+            "topic": "全年稳守蓄力月",
+            "text": "节奏偏缓或琐事易反复，宜保守控风险、注意休息体检",
+        })
+
+    love_warns = [x for x in year_timeline if "爱情" in x["topic"]]
+    health_warns = [x for x in year_timeline if "健康" in x["topic"] or "脾气" in x["topic"]]
+    wealth_goods = [x for x in year_timeline if "财运" in x["topic"] or "事业" in x["topic"]]
+
+    love_s = max(35, min(92, y_score_100 - len(love_warns) * 8 + (6 if not love_warns else 0)))
+    health_s = max(40, min(92, y_score_100 - len(health_warns) * 7 + 4))
+    wealth_s = max(40, min(95, y_score_100 + len(wealth_goods) * 5))
+
+    love_summary = (
+        f"{target_year}年感情重点防范「{'、'.join(x['when'] for x in love_warns)}」："
+        f"{love_warns[0]['text']}。"
+        if love_warns
+        else f"{target_year}年没有明显凶星压制感情宫，人际与桃花走势相对平稳，适合在 {best_months[0]['month']} 月前后多社交。"
+    )
+    health_summary = (
+        f"{target_year}年重点留意「{'、'.join(x['when'] for x in health_warns)}」："
+        f"{health_warns[0]['text']}。"
+        if health_warns
+        else f"{target_year}年整体体能与心态较稳，注意在 {low_months[0]['month']} 月前后保证睡眠、避免过劳。"
+    )
+    wealth_summary = (
+        f"{target_year}年财官总分 {base_year['score']}（{base_year['rating']}），"
+        f"可重点在 {best_months[0]['month']} 月、{best_months[1]['month']} 月发力推进；"
+        f"{wealth_goods[0]['when'] + '：' + wealth_goods[0]['text'] if wealth_goods else '以稳扎稳打、积累正财与现金流为主。'}"
+    )
+
+    year_sections = {
+        "wealth": {
+            "score": wealth_s,
+            "summary": wealth_summary,
+            "caution": f"避开 {low_months[0]['month']} 月盲目扩盘、借贷或替人担保",
+        },
+        "love": {
+            "score": love_s,
+            "summary": love_summary,
+            "caution": "遇暧昧不清或伸手要钱的对象直接远离，重要决定先过 2 周冷静期",
+        },
+        "health": {
+            "score": health_s,
+            "summary": health_summary,
+            "body_focus": SIGN_BODY_FOCUS.get(sun_cn, "作息规律、血压与颈腰保养"),
+            "caution": "建议每年固定一次全面体检，熬夜后及时补觉",
+        },
+        "timeline": year_timeline[:6],
+        "do_list": [
+            f"把全年重点推进事项集中到 {best_months[0]['month']} 月、{best_months[1]['month']} 月",
+            "守住现金流与长线节奏，不轻易被他人情绪或承诺带偏",
+        ],
+        "dont_list": [
+            f"不在 {', '.join(x['when'] for x in love_warns)} 感情高压期冲动拍板或妥协" if love_warns else f"不在 {low_months[0]['month']} 月盲目折腾大项目",
+            "绝对不借钱给熟人、不做担保、不加短线高杠杆",
+        ],
+    }
+
     return {
         **base_year,
         "sun_sign_cn": sun_cn,
         "asc_sign_cn": asc_cn,
         "sun_theme": sun_theme,
         "monthly_curve": monthly_curve,
+        "sections": year_sections,
     }
