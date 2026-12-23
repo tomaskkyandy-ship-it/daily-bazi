@@ -1,1 +1,2 @@
 lunar_python>=1.4.0
+skyfield>=1.46

@@ -948,6 +948,26 @@ class DailyBaziEngine:
 """
 
         # 2. 生成专为 iOS Bark 原生通知优化的高颜值纯文本卡片 (v4.2：顶部3秒行动雷达 + 下方深度明细)
+        astro_bark_block = ""
+        try:
+            from astro_engine.chart import AstroChart
+            from astro_engine.horoscope import evaluate_astro_day
+            _ac = AstroChart(
+                self.profile.year, self.profile.month, self.profile.day,
+                self.profile.hour, self.profile.minute, city=self.profile.city
+            )
+            _ad = evaluate_astro_day(_ac.raw, target_date, house_system="whole")
+            _moon = _ad["moon"]
+            _top_t = _ad["transits"][0]["label"] if _ad.get("transits") else _moon["voc_note"]
+            _retro = f" ｜ ⚠️ {'、'.join(_ad['retrogrades'])}" if _ad.get("retrogrades") else ""
+            astro_bark_block = (
+                f"\n\n🌠【个人星座雷达】\n"
+                f"• 天象：{_moon['phase_icon']} {_moon['phase_cn']} · 月入{_moon['sign_cn']}(第{_moon['house']}宫) · {_ad['score']}分({_ad['rating']}){_retro}\n"
+                f"• 提醒：{_top_t}"
+            )
+        except Exception:
+            astro_bark_block = ""
+
         night_bark_line = f"\n🌙 晚间复盘：{hai_hour['zhi_name']}（{hai_hour['gan_zhi']}{hai_tags_str} · {hai_hour['time_desc']}）" if night_bonus_str else ""
         bark_clean_body = f"""{action_radar_text}
 ━━━━━━━━━━━━━━━━━━
@@ -961,7 +981,7 @@ class DailyBaziEngine:
 
 ❤️【爱情与人际指引】
 • 状态：{eval_data['romance_status']}
-• 心法：坦诚沟通不冷战，多微笑倾听，以柔克刚。
+• 心法：坦诚沟通不冷战，多微笑倾听，以柔克刚。{astro_bark_block}
 
 ⏰【最佳行动吉时 (已滤日破·贵阳真太阳时)】
 🌟 第一吉时：{golden_hour_str}{second_bark_line}
