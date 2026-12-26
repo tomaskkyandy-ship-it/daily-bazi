@@ -27,10 +27,12 @@
 import os
 import re
 import sys
+sys.dont_write_bytecode = True
 import math
 import time
 import json
 import argparse
+import urllib.parse
 import urllib.request
 from datetime import datetime, date, timedelta, timezone
 from dataclasses import dataclass, field
@@ -44,7 +46,10 @@ except ImportError:
 
 
 BEIJING_TZ = timezone(timedelta(hours=8))
-CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bark_config.json")
+_LOCAL_ASTRO_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "bazi_astro")
+CONFIG_FILE = os.path.join(_LOCAL_ASTRO_DIR, "bark_config.json")
+_LEGACY_CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bark_config.json")
+PROFILES_FILE = os.path.join(_LOCAL_ASTRO_DIR, "profiles.json")
 OBSIDIAN_LOG_DIR = r"E:\obsidian仓库\坤哥的第二大脑\命理与运势\我的命盘\每日运势日志"
 
 
@@ -78,6 +83,37 @@ class NativeProfile:
     # 原局旬空（空亡）
     day_xunkong: List[str] = field(default_factory=lambda: ["申", "酉"])   # 戊寅日（甲戌旬）空亡在申酉
     year_xunkong: List[str] = field(default_factory=lambda: ["戌", "亥"])  # 甲子年（甲子旬）空亡在戌亥
+
+    @classmethod
+    def from_profile_name(cls, profile_name: Optional[str] = None) -> "NativeProfile":
+        """从 %LOCALAPPDATA%\\bazi_astro\\profiles.json 加载指定档案；未指定或未命中则回退坤哥默认档案"""
+        if not profile_name or profile_name.strip() == "坤哥" or not os.path.exists(PROFILES_FILE):
+            return cls()
+        try:
+            with open(PROFILES_FILE, "r", encoding="utf-8") as f:
+                items = json.load(f)
+            target = next((p for p in items if p.get("name") == profile_name.strip()), None)
+            if not target:
+                return cls()
+            yr = int(target.get("year", 1984))
+            mo = int(target.get("month", 4))
+            dy = int(target.get("day", 14))
+            hr = int(target.get("hour", 11))
+            mn = int(target.get("minute", 45))
+            ec = Solar.fromYmdHms(yr, mo, dy, hr, mn, 0).getLunar().getEightChar()
+            y_gz, m_gz, d_gz, h_gz = ec.getYear(), ec.getMonth(), ec.getDay(), ec.getTime()
+            return cls(
+                name=target["name"],
+                gender=str(target.get("gender", "男")),
+                birth_solar=f"{yr:04d}-{mo:02d}-{dy:02d} {hr:02d}:{mn:02d}",
+                birth_location=str(target.get("city", "贵阳")),
+                year_gan=y_gz[0], year_zhi=y_gz[1],
+                month_gan=m_gz[0], month_zhi=m_gz[1],
+                day_gan=d_gz[0], day_zhi=d_gz[1],
+                hour_gan=h_gz[0], hour_zhi=h_gz[1],
+            )
+        except Exception:
+            return cls()
 
     # 命盘核心属性
     day_master: str = "戊"  # 戊土偏旺 (56.4分)
@@ -947,7 +983,19 @@ class DailyBaziEngine:
 > {quote}
 """
 
-        # 2. 生成专为 iOS Bark 原生通知优化的高颜值纯文本卡片 (v4.2：顶部3秒行动雷达 + 下方深度明细)
+        # 2.5 v6.1 五运六气当前节气健康提醒 (八字 + 占星 + 五运六气三核合一)
+        wuyun_line = ""
+        try:
+            from bazi_engine.health.wuyun_liuqi import analyze_wuyun_liuqi
+            _b_yr = int(self.profile.birth_solar[:4])
+            _wl = analyze_wuyun_liuqi(_b_yr, target_date.year, unfav_elements=["火", "土"], ref_date=target_date)
+            _cur_step = next((s for s in _wl["steps"] if s["is_current"]), _wl["steps"][0])
+            _warn_tag = "⚠️重点防病" if _cur_step["level"] == "warn" else "节气调养"
+            wuyun_line = f"\n• 节气({_warn_tag})：{_cur_step['name']}客气【{_cur_step['guest_qi']}】主{_cur_step['organ']}（{_cur_step['tip']}）"
+        except Exception:
+            wuyun_line = ""
+
+        # 2. 生成专为 iOS Bark 原生通知优化的高颜值纯文本卡片 (v4.2 + v5.2星座 + v6.1节气 + 防4KB截断)
         astro_bark_block = ""
         try:
             from astro_engine.chart import AstroChart
@@ -999,13 +1047,26 @@ class DailyBaziEngine:
 🎨【五行调候与开运】
 • 穿搭：{fs_energy['colors']}
 • 数字：{fs_energy['numbers']} ｜ 方位：{fs_energy['directions']}
-• 养生：{fs_energy['health_tip']}
+• 养生：{fs_energy['health_tip']}{wuyun_line}
 
 📿【了凡四训 · 功过格打卡】
 🌸 {fs_energy['liaofan_good']}
 🥀 {fs_energy['liaofan_precept']}
 ━━━━━━━━━━━━━━━━━━
 🧘‍♂️ {quote}"""
+
+        bark_body_final = bark_clean_body.strip()
+        # APNs 整体 payload 限制 4096 字节：确保通知正文安全控制在 2600 UTF-8 字节以内，避免被苹果服务器静默截断/拒收
+        if len(bark_body_final.encode("utf-8")) > 2600:
+            compact_body = f"""{action_radar_text}
+━━━━━━━━━━━━━━━━━━
+{badge} {stars_str} ({eval_data['score_num']}分) · 📅 {lunar_data['solar_date']} ({lunar_data['day_gz']}日)
+💼 财运：{eval_data['wealth_status']}
+❤️ 感情：{eval_data['romance_status']}{astro_bark_block}
+⏰ 吉时：{golden_hour_str} ｜ ⚠️ 避冲：{caution_hour_str}{wuyun_line}
+🌸 打卡：{fs_energy['liaofan_good']}
+💡 完整明细已归档 Obsidian，点击通知直达查看。"""
+            bark_body_final = compact_body.strip()
 
         return {
             "date_str": lunar_data["solar_date"],
@@ -1022,7 +1083,7 @@ class DailyBaziEngine:
             "action_radar": action_radar_text,
             "title": f"📅 今日运势 · {lunar_data['day_gz']}日 {badge[:9]}",
             "body_md": md_content.strip(),
-            "body_bark": bark_clean_body.strip(),
+            "body_bark": bark_body_final,
             "summary": f"【今日运势】{lunar_data['day_gz']}日 {badge} {eval_data['wealth_status'][:16]}...",
             "level": eval_data["alert_level"]
         }
@@ -1087,13 +1148,14 @@ created: {date_str}
 class BarkPusher:
     def __init__(self, bark_key: Optional[str] = None, base_url: str = "https://api.day.app"):
         resolved_key = bark_key
-        if not resolved_key and os.path.exists(CONFIG_FILE):
-            try:
-                with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-                    cfg = json.load(f)
-                    resolved_key = cfg.get("bark_key")
-            except Exception:
-                pass
+        for cfg_path in (CONFIG_FILE, _LEGACY_CONFIG_FILE):
+            if not resolved_key and os.path.exists(cfg_path):
+                try:
+                    with open(cfg_path, "r", encoding="utf-8") as f:
+                        cfg = json.load(f)
+                        resolved_key = cfg.get("bark_key")
+                except Exception:
+                    pass
         if not resolved_key:
             resolved_key = os.getenv("BARK_KEY")
 
@@ -1102,14 +1164,16 @@ class BarkPusher:
 
     @staticmethod
     def save_config(bark_key: str):
-        """保存 Bark Key 至本地配置文件"""
+        """保存 Bark Key 至本地外置配置目录 (%LOCALAPPDATA%\\bazi_astro\\bark_config.json)，绝不落入云盘"""
+        os.makedirs(os.path.dirname(CONFIG_FILE), exist_ok=True)
         with open(CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump({"bark_key": bark_key.strip()}, f, ensure_ascii=False, indent=2)
-        print(f"✅ Bark Key 已成功保存至配置文件: {CONFIG_FILE}")
+        print(f"✅ Bark Key 已成功保存至外置配置文件: {CONFIG_FILE}")
 
     def push(self, title: str, content: str, alert_level: str = "GREEN",
              group: str = "每日命理指南",
              badge_icon: str = "https://img.icons8.com/color/96/compass.png",
+             jump_url: Optional[str] = None,
              retry_count: int = 3) -> bool:
         """
         带超时、指数退避等待、动态提示音与 iOS 专注模式穿透的 Bark 推送网关
@@ -1136,6 +1200,8 @@ class BarkPusher:
             "level": ios_level,
             "isArchive": 1
         }
+        if jump_url:
+            payload["url"] = jump_url
 
         req_data = json.dumps(payload).encode("utf-8")
         headers = {"Content-Type": "application/json; charset=utf-8"}
@@ -1202,6 +1268,7 @@ def main():
     parser.add_argument("--wait-until", type=str, default="", help="云端准点锁：等待至指定北京时间 (HH:MM) 再发射推送")
     parser.add_argument("--test", action="store_true", help="测试模式：执行多流日全息压力测试")
     parser.add_argument("--date", type=str, help="指定日期推演 (格式: YYYY-MM-DD)")
+    parser.add_argument("--profile", type=str, default="", help="指定档案称呼 (读取 profiles.json，默认坤哥)")
     parser.add_argument("--key", type=str, help="配置并保存 Bark Key 至本地")
     args = parser.parse_args()
 
@@ -1210,7 +1277,7 @@ def main():
         if not args.push and not args.date and not args.test:
             return
 
-    profile = NativeProfile()
+    profile = NativeProfile.from_profile_name(args.profile)
     engine = DailyBaziEngine(profile)
     pusher = BarkPusher()
 
@@ -1251,9 +1318,13 @@ def main():
     target_day = get_beijing_today() + (timedelta(days=1) if args.tomorrow else timedelta(days=0))
     day_label = "明日" if args.tomorrow else "今日"
     report = engine.generate_daily_report(target_day)
-    push_title = f"【明日预告】{report['title']}" if args.tomorrow else report["title"]
+    if args.tomorrow:
+        push_title = "【明日预告】" + report["title"].replace("今日运势", "明日运势")
+    else:
+        push_title = report["title"]
+
     print("=" * 80)
-    print(f"【生产定时任务触发】正在处理{day_label}北京时间 ({target_day}) 运势推演")
+    print(f"【生产定时任务触发】正在处理{day_label}北京时间 ({target_day}) 运势推演（命主：{profile.name}）")
     print("=" * 80)
     print(report["body_bark"])
     print("-" * 80)
@@ -1262,7 +1333,11 @@ def main():
     if archived:
         print(f"📓 {day_label}运势 Markdown 已自动幂等归档至 Obsidian: {archived}")
 
-    pushed = pusher.push(push_title, report["body_bark"], alert_level=report["level"])
+    ym_str = target_day.strftime("%Y-%m")
+    obs_file_param = urllib.parse.quote(f"命理与运势/我的命盘/每日运势日志/{ym_str}_每日运势日志")
+    obsidian_jump_url = f"obsidian://open?vault=%E5%9D%A4%E5%93%A5%E7%9A%84%E7%AC%AC%E4%BA%8C%E5%A4%A7%E8%84%91&file={obs_file_param}"
+
+    pushed = pusher.push(push_title, report["body_bark"], alert_level=report["level"], jump_url=obsidian_jump_url)
     if pushed:
         print(f"🎉 {day_label}命理指南已成功投递至您的 Bark 设备！")
     else:
