@@ -1056,14 +1056,15 @@ class DailyBaziEngine:
 🧘‍♂️ {quote}"""
 
         bark_body_final = bark_clean_body.strip()
-        # APNs 整体 payload 限制 4096 字节：确保通知正文安全控制在 2600 UTF-8 字节以内，避免被苹果服务器静默截断/拒收
-        if len(bark_body_final.encode("utf-8")) > 2600:
+        # APNs 整体 payload 限制 4096 字节：确保通知正文安全控制在 3400 UTF-8 字节以内，避免被苹果服务器静默截断/拒收
+        if len(bark_body_final.encode("utf-8")) > 3200:
             compact_body = f"""{action_radar_text}
 ━━━━━━━━━━━━━━━━━━
 {badge} {stars_str} ({eval_data['score_num']}分) · 📅 {lunar_data['solar_date']} ({lunar_data['day_gz']}日)
 💼 财运：{eval_data['wealth_status']}
 ❤️ 感情：{eval_data['romance_status']}{astro_bark_block}
-⏰ 吉时：{golden_hour_str} ｜ ⚠️ 避冲：{caution_hour_str}{wuyun_line}
+⏰ 吉时：{golden_hour_str}{second_bark_line} ｜ ⚠️ 避冲：{caution_hour_str}
+🧭 今日神位与流月飞星：{god_dir_line} ｜ 一白财桃{monthly_stars['yi_bai_dir']} · 五黄避{monthly_stars['wu_huang_dir']}{wuyun_line}
 🌸 打卡：{fs_energy['liaofan_good']}
 💡 完整明细已归档 Obsidian，点击通知直达查看。"""
             bark_body_final = compact_body.strip()
