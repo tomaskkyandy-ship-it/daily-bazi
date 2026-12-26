@@ -83,10 +83,11 @@ class NativeProfile:
     # 原局旬空（空亡）
     day_xunkong: List[str] = field(default_factory=lambda: ["申", "酉"])   # 戊寅日（甲戌旬）空亡在申酉
     year_xunkong: List[str] = field(default_factory=lambda: ["戌", "亥"])  # 甲子年（甲子旬）空亡在戌亥
+    decade_luck_list: List[Tuple[int, int, str, str, str]] = field(default_factory=list)
 
     @classmethod
     def from_profile_name(cls, profile_name: Optional[str] = None) -> "NativeProfile":
-        """从 %LOCALAPPDATA%\\bazi_astro\\profiles.json 加载指定档案；未指定或未命中则回退坤哥默认档案"""
+        """从 %LOCALAPPDATA%\\bazi_astro\\profiles.json 加载指定档案；动态重算四柱、喜用神、忌神、旬空与大运"""
         if not profile_name or profile_name.strip() == "坤哥" or not os.path.exists(PROFILES_FILE):
             return cls()
         try:
@@ -100,17 +101,46 @@ class NativeProfile:
             dy = int(target.get("day", 14))
             hr = int(target.get("hour", 11))
             mn = int(target.get("minute", 45))
+            gender = str(target.get("gender", "男"))
+            city = str(target.get("city", "贵阳"))
             ec = Solar.fromYmdHms(yr, mo, dy, hr, mn, 0).getLunar().getEightChar()
             y_gz, m_gz, d_gz, h_gz = ec.getYear(), ec.getMonth(), ec.getDay(), ec.getTime()
+
+            dm = d_gz[0]
+            fav, unfav = ["金", "水", "木"], ["火", "土"]
+            d_xk, y_xk = ["申", "酉"], ["戌", "亥"]
+            dl_list: List[Tuple[int, int, str, str, str]] = []
+            try:
+                from bazi_engine import create_bazi_chart, EnergyCalculator
+                chart = create_bazi_chart(yr, mo, dy, hr, mn, 0, gender=("M" if gender == "男" else "F"), city=city)
+                energy = EnergyCalculator.calculate(chart)
+                dm = chart.day_master
+                fav = list(energy.favorable_elements)
+                unfav = list(energy.unfavorable_elements)
+                d_xk = list(chart.day_xunkong)
+                y_xk = list(chart.year_xunkong)
+                dl_list = [
+                    (step.start_year, step.end_year, step.gan, step.zhi, f"{step.start_year}-{step.end_year} {step.gan_zhi}大运")
+                    for step in (chart.da_yun_list or [])
+                ]
+            except Exception:
+                pass
+
             return cls(
                 name=target["name"],
-                gender=str(target.get("gender", "男")),
+                gender=gender,
                 birth_solar=f"{yr:04d}-{mo:02d}-{dy:02d} {hr:02d}:{mn:02d}",
-                birth_location=str(target.get("city", "贵阳")),
+                birth_location=city,
                 year_gan=y_gz[0], year_zhi=y_gz[1],
                 month_gan=m_gz[0], month_zhi=m_gz[1],
                 day_gan=d_gz[0], day_zhi=d_gz[1],
                 hour_gan=h_gz[0], hour_zhi=h_gz[1],
+                day_xunkong=d_xk,
+                year_xunkong=y_xk,
+                decade_luck_list=dl_list,
+                day_master=dm,
+                favorable_elements=fav,
+                unfavorable_elements=unfav,
             )
         except Exception:
             return cls()
@@ -121,7 +151,15 @@ class NativeProfile:
     unfavorable_elements: List[str] = field(default_factory=lambda: ["火", "土"])
 
     def get_decade_luck(self, target_year: int) -> Tuple[str, str, str]:
-        """根据流年年份动态返回命主当前所处的大运干支与周期说明（1991-2080）"""
+        """根据流年年份动态返回命主当前所处的大运干支与周期说明"""
+        if self.decade_luck_list:
+            for s_yr, e_yr, g, z, label in self.decade_luck_list:
+                if s_yr <= target_year <= e_yr:
+                    return (g, z, label)
+            if target_year < self.decade_luck_list[0][0]:
+                return (self.month_gan, self.month_zhi, f"{self.decade_luck_list[0][0]}前童限(月柱延承)")
+            _, _, g, z, label = self.decade_luck_list[-1]
+            return (g, z, label)
         if target_year < 2001:
             return ("己", "巳", "1991-2000 己巳大运")
         elif target_year < 2011:
@@ -988,7 +1026,7 @@ class DailyBaziEngine:
         try:
             from bazi_engine.health.wuyun_liuqi import analyze_wuyun_liuqi
             _b_yr = int(self.profile.birth_solar[:4])
-            _wl = analyze_wuyun_liuqi(_b_yr, target_date.year, unfav_elements=["火", "土"], ref_date=target_date)
+            _wl = analyze_wuyun_liuqi(_b_yr, target_date.year, unfav_elements=self.profile.unfavorable_elements, ref_date=target_date)
             _cur_step = next((s for s in _wl["steps"] if s["is_current"]), _wl["steps"][0])
             _warn_tag = "⚠️重点防病" if _cur_step["level"] == "warn" else "节气调养"
             wuyun_line = f"\n• 节气({_warn_tag})：{_cur_step['name']}客气【{_cur_step['guest_qi']}】主{_cur_step['organ']}（{_cur_step['tip']}）"
@@ -1262,6 +1300,12 @@ def wait_until_beijing_time(target_hm: str):
         print(f"⏰ [云端准点锁] 已抵达北京时间 {datetime.now(tz_bj).strftime('%H:%M:%S')}，立即发射推送！", flush=True)
 
 
+def _build_obsidian_jump_url(target_day: date) -> str:
+    ym_str = target_day.strftime("%Y-%m")
+    obs_file_param = urllib.parse.quote(f"命理与运势/我的命盘/每日运势日志/{ym_str}_每日运势日志")
+    return f"obsidian://open?vault=%E5%9D%A4%E5%93%A5%E7%9A%84%E7%AC%AC%E4%BA%8C%E5%A4%A7%E8%84%91&file={obs_file_param}"
+
+
 def main():
     parser = argparse.ArgumentParser(description="每日八字动态推演与Bark智能推送引擎 v3.1")
     parser.add_argument("--push", action="store_true", help="生产定时模式：推演运势并推送Bark")
@@ -1310,7 +1354,7 @@ def main():
         if archived:
             print(f"📓 已自动归档至 Obsidian: {archived}")
         if args.push:
-            pusher.push(report["title"], report["body_bark"], alert_level=report["level"])
+            pusher.push(report["title"], report["body_bark"], alert_level=report["level"], jump_url=_build_obsidian_jump_url(target_d))
         return
 
     if args.wait_until:
@@ -1334,11 +1378,7 @@ def main():
     if archived:
         print(f"📓 {day_label}运势 Markdown 已自动幂等归档至 Obsidian: {archived}")
 
-    ym_str = target_day.strftime("%Y-%m")
-    obs_file_param = urllib.parse.quote(f"命理与运势/我的命盘/每日运势日志/{ym_str}_每日运势日志")
-    obsidian_jump_url = f"obsidian://open?vault=%E5%9D%A4%E5%93%A5%E7%9A%84%E7%AC%AC%E4%BA%8C%E5%A4%A7%E8%84%91&file={obs_file_param}"
-
-    pushed = pusher.push(push_title, report["body_bark"], alert_level=report["level"], jump_url=obsidian_jump_url)
+    pushed = pusher.push(push_title, report["body_bark"], alert_level=report["level"], jump_url=_build_obsidian_jump_url(target_day))
     if pushed:
         print(f"🎉 {day_label}命理指南已成功投递至您的 Bark 设备！")
     else:
